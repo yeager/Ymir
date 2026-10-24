@@ -38,6 +38,23 @@ void SH2Tracer::ResetMemoryReadTrace() {
     memoryReadsDropped = 0;
 }
 
+void SH2Tracer::SetInstructionTraceEnabled(bool enable) {
+    traceInstructions = enable;
+    if (enable && !instructions) {
+        instructions = std::make_unique<InstructionBuffer>();
+        totalInstructions = 0;
+    }
+}
+
+SH2Tracer::InstructionTraceInfo SH2Tracer::GetInstructionTraceInfo() const {
+    const uint64 count = instructions ? instructions->Count() : 0;
+    return {
+        .rows = count,
+        .total = totalInstructions,
+        .dropped = totalInstructions > count ? totalInstructions - count : 0,
+    };
+}
+
 void SH2Tracer::Attached() {
     execAnalyst.Clear();
 }
@@ -55,7 +72,11 @@ void SH2Tracer::ExecuteInstruction(uint32 pc, uint16 opcode, bool delaySlot) {
         return;
     }
 
-    instructions.Write({pc, opcode, delaySlot});
+    if (!instructions) {
+        return;
+    }
+    instructions->Write({currentEmulationFrame, pc, opcode, delaySlot});
+    ++totalInstructions;
 }
 
 void SH2Tracer::MemoryWrite(ymir::debug::SH2MemoryAccessOrigin origin, uint8 dmaChannel, uint32 instructionPC,

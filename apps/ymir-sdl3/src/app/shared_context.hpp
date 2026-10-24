@@ -18,6 +18,7 @@
 #include <app/debug/scsp_tracer.hpp>
 #include <app/debug/scu_tracer.hpp>
 #include <app/debug/sh2_tracer.hpp>
+#include <app/debug/smpc_input_tracer.hpp>
 #include <app/debug/ygr_tracer.hpp>
 #include <app/debug/vdp_tracer.hpp>
 #include <app/debug/vdp2_memory_tracer.hpp>
@@ -726,8 +727,10 @@ struct SharedContext {
     } state;
 
     struct Tracers {
+        uint64 emulationFrameIndex = 0;
         SH2Tracer masterSH2;
         SH2Tracer slaveSH2;
+        SMPCInputTracer SMPCInput;
         SCUTracer SCU;
         SCSPTracer SCSP;
         CDBlockTracer CDBlock;

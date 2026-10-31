@@ -68,6 +68,7 @@ struct CommandLineOptions {
     std::filesystem::path captureVDPFrameSnapshotsPath;
     bool captureVDPFrameSnapshotsRange = false;
     unsigned captureVDPFrameSnapshotsBegin = 0, captureVDPFrameSnapshotsEnd = 0;
+    std::filesystem::path captureVDP2LayerOutputsPath;
     bool captureVDP2RenderStateFrameRange = false;
     unsigned captureVDP2RenderStateFrameBegin = 0, captureVDP2RenderStateFrameEnd = 0;
     bool captureVDP2RenderStateRowRange = false;

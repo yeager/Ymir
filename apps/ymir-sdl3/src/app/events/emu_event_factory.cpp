@@ -1296,12 +1296,16 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
                           uint32 controlPadDownHoldFrames,
                           std::vector<ScheduledControlPadInput> controlPadInputs, bool captureScreenshot, bool quitWhenComplete,
                           uint32 saveStateSlot, bool captureNoRender, bool captureSCUDMATrace,
-                          std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs) {
+                          std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs,
+                          ymir::debug::IVDP2PixelFetchTracer *pixelFetchTracer,
+                          ymir::debug::IVDP2PNDFetchTracer *pndFetchTracer) {
     return RunFunction([=](SharedContext &ctx) {
         // Loading a state rebuilds VDP and clears its optional tracer pointer.
         // Reattach it immediately before the CLI-owned capture frames.
         auto &vdp = ctx.saturn.instance->VDP;
         auto &renderStateTracer = ctx.tracers.VDP2RenderState;
+        vdp.UseVDP2PixelFetchTracer(pixelFetchTracer);
+        vdp.UseVDP2PNDFetchTracer(pndFetchTracer);
         if (!renderStateTracer.csvPath.empty()) {
             if (!renderStateTracer.csv.is_open()) {
                 renderStateTracer.Abort("csv_open_failed");
@@ -1944,7 +1948,9 @@ EmuEvent LoadState(uint32 slotIndex, bool dumpAfterLoad, uint32 framesAfterLoad,
                    uint32 controlPadDownHoldFrames,
                    std::vector<ScheduledControlPadInput> controlPadInputs, bool captureScreenshot,
                    bool quitWhenComplete, uint32 saveStateSlot, bool captureNoRender, bool captureSCUDMATrace,
-                   std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs) {
+                   std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs,
+                   ymir::debug::IVDP2PixelFetchTracer *pixelFetchTracer,
+                   ymir::debug::IVDP2PNDFetchTracer *pndFetchTracer) {
     return RunFunction([=](SharedContext &ctx) {
         // Grab the service and check for bounds
         auto &saves = ctx.serviceLocator.GetRequired<services::SaveStateService>();
@@ -2089,7 +2095,7 @@ EmuEvent LoadState(uint32 slotIndex, bool dumpAfterLoad, uint32 framesAfterLoad,
                                                        controlPadARepeatHoldFrames, controlPadDownFrame,
                                                        controlPadDownHoldFrames, controlPadInputs, captureScreenshot, quitWhenComplete,
                                                        saveStateSlot, captureNoRender, captureSCUDMATrace,
-                                                       shuttleMouseInputs));
+                                                       shuttleMouseInputs, pixelFetchTracer, pndFetchTracer));
                 } else {
                     ctx.EnqueueEvent(DumpMemory());
                 }

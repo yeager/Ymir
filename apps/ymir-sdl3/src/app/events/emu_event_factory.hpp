@@ -12,6 +12,11 @@
 #include <string>
 #include <vector>
 
+namespace ymir::debug {
+class IVDP2PixelFetchTracer;
+class IVDP2PNDFetchTracer;
+}
+
 #include "app/cmdline_opts.hpp"
 
 namespace app::events::emu {
@@ -123,7 +128,9 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame = 0, ui
                           std::vector<ScheduledControlPadInput> controlPadInputs = {}, bool captureScreenshot = false,
                           bool quitWhenComplete = false, uint32 saveStateSlot = 0, bool captureNoRender = false,
                           bool captureSCUDMATrace = false,
-                          std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs = {});
+                          std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs = {},
+                          ymir::debug::IVDP2PixelFetchTracer *pixelFetchTracer = nullptr,
+                          ymir::debug::IVDP2PNDFetchTracer *pndFetchTracer = nullptr);
 EmuEvent DumpMemRegion(const ui::mem_view::MemoryViewerState &memView);
 
 EmuEvent InsertPeripheral(uint32 port, ymir::peripheral::PeripheralType type);
@@ -166,7 +173,9 @@ EmuEvent LoadState(uint32 slotIndex, bool dumpAfterLoad = false, uint32 framesAf
                    std::vector<ScheduledControlPadInput> controlPadInputs = {}, bool captureScreenshot = false,
                    bool quitWhenComplete = false, uint32 saveStateSlot = 0, bool captureNoRender = false,
                    bool captureSCUDMATrace = false,
-                   std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs = {});
+                   std::vector<ScheduledShuttleMouseInput> shuttleMouseInputs = {},
+                   ymir::debug::IVDP2PixelFetchTracer *pixelFetchTracer = nullptr,
+                   ymir::debug::IVDP2PNDFetchTracer *pndFetchTracer = nullptr);
 EmuEvent SaveState(uint32 slotIndex);
 EmuEvent UndoSaveState();
 EmuEvent UndoLoadState();

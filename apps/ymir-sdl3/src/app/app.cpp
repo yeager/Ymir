@@ -1339,7 +1339,8 @@ void App::RunEmulator() {
                                        m_options.captureScreenshotAtEnd,
                                        m_options.captureNoPresent, m_options.captureSaveStateSlot,
                                        m_options.captureNoRender, m_options.captureSCUDMATrace,
-                                       m_options.captureShuttleMouseInputs));
+                                       m_options.captureShuttleMouseInputs, m_vdp2PixelFetchTrace.get(),
+                                       m_vdp2PNDFetchTrace.get()));
         } else if (m_options.captureFramesFromBoot != 0) {
             m_context.EnqueueEvent(events::emu::RunFramesAndDump(m_options.captureFramesFromBoot,
                                                                   m_options.captureControlPadStartFrame,
@@ -1359,7 +1360,9 @@ void App::RunEmulator() {
                                                                   m_options.captureNoPresent,
                                                                   m_options.captureSaveStateSlot,
                                                                   m_options.captureNoRender, m_options.captureSCUDMATrace,
-                                                                  m_options.captureShuttleMouseInputs));
+                                                                  m_options.captureShuttleMouseInputs,
+                                                                  m_vdp2PixelFetchTrace.get(),
+                                                                  m_vdp2PNDFetchTrace.get()));
         } else {
             m_context.EnqueueEvent(events::emu::DumpMemory());
         }

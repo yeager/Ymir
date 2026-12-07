@@ -12,6 +12,7 @@
 #endif
 
 #include <charconv>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -24,6 +25,9 @@
 
 int main(int argc, char **argv) {
     constexpr unsigned kMaxCaptureFrames = 60000;
+    constexpr unsigned kMaxSCUDMADataRows = 10'000'000;
+    constexpr unsigned kMaxVDP2MemoryTraceRows = 10'000'000;
+    constexpr unsigned kMaxSH2MemoryTraceRows = 10'000'000;
 #if defined(_WIN32)
     // NOTE: Setting the main thread name on Linux and macOS replaces the process name displayed on tools like `top`.
     util::SetCurrentThreadName("Main thread");
@@ -97,19 +101,50 @@ int main(int argc, char **argv) {
                           cxxopts::value(progOpts.captureVDP2MemoryWrites)->default_value("false"));
     options.add_options()("trace-scu-dma", "Record SCU DMA transfer starts during a frame capture",
                           cxxopts::value(progOpts.captureSCUDMATrace)->default_value("false"));
+    options.add_options()("trace-vdp2-render-state", "Write bounded NBG0 render-state CSV to this path",
+                          cxxopts::value(progOpts.captureVDP2RenderStatePath));
+    options.add_options()("trace-vdp2-rendered-frames",
+                          "Write per-pass composed RGBX8888LE software-renderer frames for the selected frame range",
+                          cxxopts::value(progOpts.captureVDP2RenderedFramesPath));
+    options.add_options()("capture-vdp-frame-snapshots",
+                          "Write VDP1/VDP2 VRAM, CRAM, registers, and framebuffers for a selected VDP1 frame range",
+                          cxxopts::value(progOpts.captureVDPFrameSnapshotsPath));
+    options.add_options()("capture-vdp-frame-snapshots-frame-range",
+                          "Half-open VDP1 frame range BEGIN:END for hardware-state snapshots",
+                          cxxopts::value<std::string>());
+    options.add_options()("trace-vdp2-render-state-frame-range", "Half-open VDP1 frame range BEGIN:END for render-state samples",
+                          cxxopts::value<std::string>());
+    options.add_options()("trace-vdp2-render-state-row-range", "Half-open rendered row range BEGIN:END for render-state samples",
+                          cxxopts::value<std::string>());
+    options.add_options()("trace-vdp2-writes-max-rows", "Maximum VDP2 VRAM/CRAM writes to retain",
+                          cxxopts::value(progOpts.captureVDP2MemoryMaxRows)->default_value("250000"));
+    options.add_options()("trace-vdp2-writes-frame-range",
+                          "Restrict VDP2 write tracing to VDP1 frames in the half-open BEGIN:END interval",
+                          cxxopts::value<std::string>());
     options.add_options()("trace-sh2-reads-begin", "First physical bus address for a bounded SH-2 data-read trace",
                           cxxopts::value(progOpts.captureSH2MemoryReadBegin));
     options.add_options()("trace-sh2-reads-end", "Exclusive physical bus address for a bounded SH-2 data-read trace",
                           cxxopts::value(progOpts.captureSH2MemoryReadEnd));
+    options.add_options()("trace-sh2-reads-pc", "Capture SH-2 data reads executed by this exact instruction PC",
+                          cxxopts::value(progOpts.captureSH2MemoryReadPC));
+    options.add_options()("trace-sh2-read-registers",
+                          "Write a companion CSV of CPU registers at each address-matched SH-2 data read",
+                          cxxopts::value(progOpts.captureSH2MemoryReadRegisterSnapshots)->default_value("false"));
     options.add_options()("trace-sh2-writes-begin", "First physical bus address for a bounded SH-2 data-write trace",
                           cxxopts::value(progOpts.captureSH2MemoryWriteBegin));
     options.add_options()("trace-sh2-writes-end", "Exclusive physical bus address for a bounded SH-2 data-write trace",
                           cxxopts::value(progOpts.captureSH2MemoryWriteEnd));
-    options.add_options()("trace-sh2-writes-frame-begin", "First zero-based capture frame for SH-2 data-write tracing",
-                          cxxopts::value(progOpts.captureSH2MemoryWriteFrameBegin));
-    options.add_options()(
-        "trace-sh2-writes-frame-end", "Exclusive zero-based capture frame for SH-2 data-write tracing",
-        cxxopts::value(progOpts.captureSH2MemoryWriteFrameEnd));
+    options.add_options()("trace-sh2-writes-max-rows", "Maximum SH-2 data-write rows to retain",
+                          cxxopts::value(progOpts.captureSH2MemoryWriteMaxRows)->default_value("250000"));
+    options.add_options()("trace-sh2-writes-frame-range",
+                          "Restrict SH-2 data-write tracing to VDP1 frames in the half-open BEGIN:END interval",
+                          cxxopts::value<std::string>());
+    options.add_options()("trace-scu-dma-payload-begin", "First bus address for a bounded SCU DMA payload trace",
+                          cxxopts::value(progOpts.captureSCUDMADataBegin));
+    options.add_options()("trace-scu-dma-payload-end", "Exclusive bus address for a bounded SCU DMA payload trace",
+                          cxxopts::value(progOpts.captureSCUDMADataEnd));
+    options.add_options()("trace-scu-dma-payload-max-rows", "Maximum matching SCU DMA payload writes to retain",
+                          cxxopts::value(progOpts.captureSCUDMADataMaxRows)->default_value("1000000"));
     options.add_options()("E,exceptions", "Capture all unhandled exceptions",
                           cxxopts::value(enableAllExceptions)->default_value("false"));
     options.parse_positional({"disc"});
@@ -120,6 +155,103 @@ int main(int argc, char **argv) {
     try {
 #endif
         auto result = options.parse(argc, argv);
+        const auto parseRenderStateRange = [&](const char *option, bool &enabled, unsigned &begin, unsigned &end) {
+            if (result.count(option) == 0) return true;
+            const std::string spec = result[option].as<std::string>();
+            const size_t separator = spec.find(':');
+            const auto parseBound = [](std::string_view text, unsigned &value) {
+                const auto [parsed, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return error == std::errc{} && parsed == text.data() + text.size();
+            };
+            if (separator == std::string::npos || spec.find(':', separator + 1) != std::string::npos ||
+                !parseBound(std::string_view(spec).substr(0, separator), begin) ||
+                !parseBound(std::string_view(spec).substr(separator + 1), end) || begin >= end) {
+                fmt::println("invalid --{} '{}'; expected nonempty BEGIN:END", option, spec);
+                return false;
+            }
+            enabled = true;
+            return true;
+        };
+        if (!parseRenderStateRange("trace-vdp2-render-state-frame-range",
+                                   progOpts.captureVDP2RenderStateFrameRange,
+                                   progOpts.captureVDP2RenderStateFrameBegin,
+                                   progOpts.captureVDP2RenderStateFrameEnd) ||
+            !parseRenderStateRange("trace-vdp2-render-state-row-range",
+                                   progOpts.captureVDP2RenderStateRowRange,
+                                   progOpts.captureVDP2RenderStateRowBegin,
+                                   progOpts.captureVDP2RenderStateRowEnd)) return -1;
+        if (!parseRenderStateRange("capture-vdp-frame-snapshots-frame-range",
+                                   progOpts.captureVDPFrameSnapshotsRange,
+                                   progOpts.captureVDPFrameSnapshotsBegin,
+                                   progOpts.captureVDPFrameSnapshotsEnd)) return -1;
+        if (progOpts.captureVDPFrameSnapshotsRange != !progOpts.captureVDPFrameSnapshotsPath.empty() ||
+            (progOpts.captureVDPFrameSnapshotsRange &&
+             (!progOpts.enableDebugTracing || (progOpts.captureFramesAfterLoad == 0 && progOpts.captureFramesFromBoot == 0) ||
+              !progOpts.dumpMemoryAtStartup || progOpts.captureNoRender ||
+              progOpts.captureVDPFrameSnapshotsEnd - progOpts.captureVDPFrameSnapshotsBegin > 500))) {
+            fmt::println("--capture-vdp-frame-snapshots requires its frame range, --debug, a rendered frame capture, and --dump-memory (maximum 500 frames)");
+            return -1;
+        }
+        const bool renderStateTrace = !progOpts.captureVDP2RenderStatePath.empty();
+        const bool renderedFrameTrace = !progOpts.captureVDP2RenderedFramesPath.empty();
+        if (renderedFrameTrace && (!renderStateTrace || !progOpts.captureVDP2RenderStateFrameRange)) {
+            fmt::println("--trace-vdp2-rendered-frames requires --trace-vdp2-render-state and its frame range");
+            return -1;
+        }
+        if ((progOpts.captureVDP2RenderStateFrameRange || progOpts.captureVDP2RenderStateRowRange) &&
+            !renderStateTrace) {
+            fmt::println("render-state frame/row ranges require --trace-vdp2-render-state");
+            return -1;
+        }
+        if (renderStateTrace &&
+            (!progOpts.captureVDP2RenderStateFrameRange || !progOpts.captureVDP2RenderStateRowRange ||
+             !progOpts.enableDebugTracing ||
+             (progOpts.captureFramesAfterLoad == 0 && progOpts.captureFramesFromBoot == 0) ||
+             !progOpts.dumpMemoryAtStartup ||
+             progOpts.captureNoRender || progOpts.captureVDP2RenderStateRowEnd > 1024)) {
+            fmt::println("--trace-vdp2-render-state requires both ranges, --debug, a rendered frame capture, and --dump-memory");
+            return -1;
+        }
+        if (renderStateTrace &&
+            (static_cast<std::uint64_t>(progOpts.captureVDP2RenderStateFrameEnd -
+                                   progOpts.captureVDP2RenderStateFrameBegin) *
+                 (progOpts.captureVDP2RenderStateRowEnd - progOpts.captureVDP2RenderStateRowBegin) >
+             500'000)) {
+            fmt::println("--trace-vdp2-render-state range may cover at most 500000 frame-row pairs");
+            return -1;
+        }
+        if (result.count("trace-vdp2-writes-frame-range") != 0) {
+            const std::string spec = result["trace-vdp2-writes-frame-range"].as<std::string>();
+            const size_t separator = spec.find(':');
+            const auto parseFrame = [](std::string_view text, unsigned &value) {
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return error == std::errc{} && end == text.data() + text.size();
+            };
+            if (separator == std::string::npos || spec.find(':', separator + 1) != std::string::npos ||
+                !parseFrame(std::string_view(spec).substr(0, separator), progOpts.captureVDP2FrameBegin) ||
+                !parseFrame(std::string_view(spec).substr(separator + 1), progOpts.captureVDP2FrameEnd) ||
+                progOpts.captureVDP2FrameBegin >= progOpts.captureVDP2FrameEnd) {
+                fmt::println("invalid --trace-vdp2-writes-frame-range '{}'; expected nonempty BEGIN:END", spec);
+                return -1;
+            }
+            progOpts.captureVDP2FrameRange = true;
+        }
+        if (result.count("trace-sh2-writes-frame-range") != 0) {
+            const std::string spec = result["trace-sh2-writes-frame-range"].as<std::string>();
+            const size_t separator = spec.find(':');
+            const auto parseFrame = [](std::string_view text, unsigned &value) {
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return error == std::errc{} && end == text.data() + text.size();
+            };
+            if (separator == std::string::npos || spec.find(':', separator + 1) != std::string::npos ||
+                !parseFrame(std::string_view(spec).substr(0, separator), progOpts.captureSH2MemoryWriteFrameBegin) ||
+                !parseFrame(std::string_view(spec).substr(separator + 1), progOpts.captureSH2MemoryWriteFrameEnd) ||
+                progOpts.captureSH2MemoryWriteFrameBegin >= progOpts.captureSH2MemoryWriteFrameEnd) {
+                fmt::println("invalid --trace-sh2-writes-frame-range '{}'; expected nonempty BEGIN:END", spec);
+                return -1;
+            }
+            progOpts.captureSH2MemoryWriteFrameRange = true;
+        }
         progOpts.captureControlPadStart = result.count("capture-start-frame") != 0
                                            || result.count("capture-start-hold") != 0;
         progOpts.captureControlPadStartRepeat = result.count("capture-start-repeat-frame") != 0
@@ -190,41 +322,68 @@ int main(int argc, char **argv) {
                 return 0xFF;
             };
             for (const std::string &spec : result["capture-mouse-input"].as<std::vector<std::string>>()) {
-                std::string_view fields[5];
-                std::string_view remaining = spec;
-                bool validFields = true;
-                for (size_t index = 0; index < 4; ++index) {
-                    const size_t separator = remaining.find(':');
-                    if (separator == std::string_view::npos) {
-                        validFields = false;
-                        break;
-                    }
-                    fields[index] = remaining.substr(0, separator);
-                    remaining.remove_prefix(separator + 1);
+                size_t fields[4]{};
+                fields[0] = spec.find(':');
+                for (size_t i = 1; i < 4 && fields[i - 1] != std::string::npos; ++i) {
+                    fields[i] = spec.find(':', fields[i - 1] + 1);
                 }
-                fields[4] = remaining;
                 app::ScheduledShuttleMouseInput input{};
-                const std::uint8_t mask = buttonMask(fields[3]);
-                if (!validFields || fields[4].find(':') != std::string_view::npos || mask == 0xFF
-                    || !parseFrame(fields[0], input.frame) || !parseSigned(fields[1], input.deltaX)
-                    || !parseSigned(fields[2], input.deltaY) || !parseFrame(fields[4], input.holdFrames)
-                    || input.deltaX < -256 || input.deltaX > 255 || input.deltaY < -256 || input.deltaY > 255
-                    || input.holdFrames == 0) {
-                    fmt::println("invalid --capture-mouse-input '{}'; expected FRAME:DX:DY:BUTTON:HOLD, signed "
-                                 "movement in -256..255, button none/start/left/middle/right, and nonzero hold",
-                                 spec);
+                const auto field = [&](size_t i) -> std::string_view {
+                    const size_t start = i == 0 ? 0 : fields[i - 1] + 1;
+                    const size_t end = i < 4 ? fields[i] : spec.size();
+                    if (start > spec.size() || end == std::string::npos || end < start) return {};
+                    return std::string_view(spec).substr(start, end - start);
+                };
+                const auto mask = buttonMask(field(3));
+                if (fields[0] == std::string::npos || fields[1] == std::string::npos ||
+                    fields[2] == std::string::npos || fields[3] == std::string::npos ||
+                    spec.find(':', fields[3] + 1) != std::string::npos ||
+                    !parseFrame(field(0), input.frame) || !parseSigned(field(1), input.deltaX) ||
+                    !parseSigned(field(2), input.deltaY) || !parseFrame(field(4), input.holdFrames) ||
+                    mask == 0xFF || input.holdFrames == 0 || input.deltaX < -256 || input.deltaX > 255 ||
+                    input.deltaY < -256 || input.deltaY > 255) {
+                    fmt::println("invalid --capture-mouse-input '{}'; expected FRAME:DX:DY:BUTTON:HOLD", spec);
                     return -1;
                 }
                 input.buttonMask = mask;
                 progOpts.captureShuttleMouseInputs.push_back(input);
             }
         }
-        progOpts.captureSH2MemoryReads = result.count("trace-sh2-reads-begin") != 0
-                                         || result.count("trace-sh2-reads-end") != 0;
+        const bool readAddressBeginSpecified = result.count("trace-sh2-reads-begin") != 0;
+        const bool readAddressEndSpecified = result.count("trace-sh2-reads-end") != 0;
+        progOpts.captureSH2MemoryReadAddressRange = readAddressBeginSpecified || readAddressEndSpecified;
+        progOpts.captureSH2MemoryReadPCFilter = result.count("trace-sh2-reads-pc") != 0;
+        progOpts.captureSH2MemoryReads = progOpts.captureSH2MemoryReadAddressRange
+                                         || progOpts.captureSH2MemoryReadPCFilter;
+        if (readAddressBeginSpecified != readAddressEndSpecified) {
+            fmt::println("--trace-sh2-reads-begin and --trace-sh2-reads-end must be specified together");
+            return -1;
+        }
+        if (progOpts.captureSH2MemoryReadRegisterSnapshots && !progOpts.captureSH2MemoryReads) {
+            fmt::println("--trace-sh2-read-registers requires an SH-2 read address range or PC filter");
+            return -1;
+        }
+        if (progOpts.captureSH2MemoryReadPCFilter && progOpts.captureSH2MemoryReadPC == 0) {
+            fmt::println("--trace-sh2-reads-pc requires a nonzero instruction PC");
+            return -1;
+        }
         progOpts.captureSH2MemoryWrites = result.count("trace-sh2-writes-begin") != 0
                                           || result.count("trace-sh2-writes-end") != 0;
-        progOpts.captureSH2MemoryWriteFrameRange = result.count("trace-sh2-writes-frame-begin") != 0
-                                                   || result.count("trace-sh2-writes-frame-end") != 0;
+        if (progOpts.captureSH2MemoryWriteFrameRange && !progOpts.captureSH2MemoryWrites) {
+            fmt::println("--trace-sh2-writes-frame-range requires --trace-sh2-writes-begin/end");
+            return -1;
+        }
+        progOpts.captureSCUDMAData = result.count("trace-scu-dma-payload-begin") != 0
+                                     || result.count("trace-scu-dma-payload-end") != 0;
+        if (result.count("trace-scu-dma-payload-max-rows") != 0 && !progOpts.captureSCUDMAData) {
+            fmt::println("--trace-scu-dma-payload-max-rows requires a payload address range");
+            return -1;
+        }
+        if (progOpts.captureSCUDMAData
+            && (progOpts.captureSCUDMADataMaxRows == 0 || progOpts.captureSCUDMADataMaxRows > kMaxSCUDMADataRows)) {
+            fmt::println("--trace-scu-dma-payload-max-rows must be between 1 and {}", kMaxSCUDMADataRows);
+            return -1;
+        }
         if (progOpts.captureLoadStateSlot > 10) {
             fmt::println("--load-state must be between 1 and 10");
             return -1;
@@ -266,9 +425,9 @@ int main(int argc, char **argv) {
         }
         if (progOpts.captureNoRender
             && (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup || !progOpts.captureNoPresent
-                || progOpts.captureScreenshotAtEnd || progOpts.captureSaveStateSlot != 0)) {
+                || progOpts.captureScreenshotAtEnd)) {
             fmt::println("--capture-no-render requires --capture-no-present, a frame capture, and --dump-memory; "
-                         "it cannot be combined with screenshots or save states");
+                         "it cannot be combined with screenshots");
             return -1;
         }
         if (progOpts.captureControlPadStart
@@ -329,11 +488,6 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        if (progOpts.captureSCUDMATrace
-            && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {
-            fmt::println("--trace-scu-dma requires --debug, a frame capture, and --dump-memory");
-            return -1;
-        }
         if (!progOpts.captureShuttleMouseInputs.empty()) {
             if (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup) {
                 fmt::println("--capture-mouse-input requires --capture-frames or --capture-boot-frames and --dump-memory");
@@ -346,6 +500,22 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        if (progOpts.captureSCUDMATrace
+            && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {
+            fmt::println("--trace-scu-dma requires --debug, a frame capture, and --dump-memory");
+            return -1;
+        }
+        if ((progOpts.captureVDP2FrameRange || result.count("trace-vdp2-writes-max-rows") != 0) &&
+            !progOpts.captureVDP2MemoryWrites) {
+            fmt::println("--trace-vdp2-writes-frame-range and --trace-vdp2-writes-max-rows require "
+                         "--trace-vdp2-writes");
+            return -1;
+        }
+        if (progOpts.captureVDP2MemoryWrites &&
+            (progOpts.captureVDP2MemoryMaxRows == 0 ||
+             progOpts.captureVDP2MemoryMaxRows > kMaxVDP2MemoryTraceRows)) {
+            fmt::println("--trace-vdp2-writes-max-rows must be between 1 and {}", kMaxVDP2MemoryTraceRows);
+            return -1;
         }
         if (progOpts.captureVDP2MemoryWrites
             && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {
@@ -354,8 +524,15 @@ int main(int argc, char **argv) {
         }
         if (progOpts.captureSH2MemoryReads
             && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup
-                || progOpts.captureSH2MemoryReadBegin >= progOpts.captureSH2MemoryReadEnd)) {
-            fmt::println("--trace-sh2-reads-begin/end require --debug, a frame capture, --dump-memory, and a nonempty range");
+                || (progOpts.captureSH2MemoryReadAddressRange
+                    && progOpts.captureSH2MemoryReadBegin >= progOpts.captureSH2MemoryReadEnd)
+                || (!progOpts.captureSH2MemoryReadAddressRange && !progOpts.captureSH2MemoryReadPCFilter))) {
+            fmt::println("SH-2 read tracing requires --debug, a frame capture, --dump-memory, and either a nonempty "
+                         "address range or --trace-sh2-reads-pc");
+            return -1;
+        }
+        if (result.count("trace-sh2-writes-max-rows") != 0 && !progOpts.captureSH2MemoryWrites) {
+            fmt::println("--trace-sh2-writes-max-rows requires --trace-sh2-writes-begin/end");
             return -1;
         }
         if (progOpts.captureSH2MemoryWrites
@@ -364,19 +541,19 @@ int main(int argc, char **argv) {
             fmt::println("--trace-sh2-writes-begin/end require --debug, a frame capture, --dump-memory, and a nonempty range");
             return -1;
         }
-        if (progOpts.captureSH2MemoryWriteFrameRange &&
-            (!progOpts.captureSH2MemoryWrites ||
-             result.count("trace-sh2-writes-frame-begin") == 0 ||
-             result.count("trace-sh2-writes-frame-end") == 0 ||
-             progOpts.captureSH2MemoryWriteFrameBegin >= progOpts.captureSH2MemoryWriteFrameEnd ||
-             progOpts.captureSH2MemoryWriteFrameEnd > captureFrameCount)) {
-            fmt::println("--trace-sh2-writes-frame-begin/end require SH-2 write tracing and a nonempty frame range "
-                         "within the capture");
+        if (progOpts.captureSH2MemoryWrites
+            && (progOpts.captureSH2MemoryWriteMaxRows == 0
+                || progOpts.captureSH2MemoryWriteMaxRows > kMaxSH2MemoryTraceRows)) {
+            fmt::println("--trace-sh2-writes-max-rows must be between 1 and {}", kMaxSH2MemoryTraceRows);
             return -1;
         }
-        if (progOpts.captureSH2MemoryWrites && progOpts.captureVDP2MemoryWrites) {
-            fmt::println("--trace-sh2-writes cannot be combined with --trace-vdp2-writes because they share one "
-                         "SH-2 address filter");
+        if (progOpts.captureSCUDMAData
+            && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup
+                || result.count("trace-scu-dma-payload-begin") == 0
+                || result.count("trace-scu-dma-payload-end") == 0
+                || progOpts.captureSCUDMADataBegin >= progOpts.captureSCUDMADataEnd)) {
+            fmt::println("--trace-scu-dma-payload-begin/end require --debug, a frame capture, --dump-memory, and a "
+                         "nonempty range");
             return -1;
         }
         if (showHelp) {

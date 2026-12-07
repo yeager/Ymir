@@ -1,5 +1,8 @@
 #include "scu_tracer.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 namespace app {
 
 void SCUTracer::ClearDebugMessages() {
@@ -14,10 +17,12 @@ void SCUTracer::ClearInterrupts() {
 
 void SCUTracer::ClearDMATransfers() {
     dmaTransfers.Clear();
-    captureFrameInfo.clear();
-    dmaTransfersDropped = 0;
+    dmaDataWrites.clear();
+    dmaDataWritesDropped = 0;
+    dmaTransferHistory.clear();
+    dmaTransferHistoryDropped = 0;
     m_dmaCounter = 0;
-    ClearCaptureFrame();
+    std::fill(std::begin(m_activeDMATransfer), std::end(m_activeDMATransfer), 0);
 }
 
 void SCUTracer::ClearDSPDMATransfers() {
@@ -59,11 +64,36 @@ void SCUTracer::DMA(uint8 channel, uint32 srcAddr, uint32 dstAddr, uint32 xferCo
         return;
     }
 
-    if (dmaTransfers.Count() == dmaTransfers.Capacity()) {
-        ++dmaTransfersDropped;
+    const DMAInfo entry{m_dmaCounter, srcAddr, dstAddr, xferCount, srcAddrInc, dstAddrInc, indirectAddr, indirect,
+                        channel};
+    if (channel < std::size(m_activeDMATransfer)) {
+        m_activeDMATransfer[channel] = entry.counter;
     }
-    dmaTransfers.Write({m_dmaCounter++, m_captureFrame, srcAddr, dstAddr, xferCount, srcAddrInc, dstAddrInc,
-                        indirectAddr, indirect, channel});
+    dmaTransfers.Write(entry);
+    if (traceDMAData) {
+        if (dmaTransferHistory.size() < kMaxDMATransferHistory) {
+            dmaTransferHistory.push_back(entry);
+        } else {
+            ++dmaTransferHistoryDropped;
+        }
+    }
+    ++m_dmaCounter;
+}
+
+void SCUTracer::DMADataWrite(uint8 channel, uint32 address, uint32 value, uint8 width) {
+    if (!traceDMAData || width == 0 || channel >= std::size(m_activeDMATransfer)) {
+        return;
+    }
+    const uint64 writeBegin = address;
+    const uint64 writeEnd = writeBegin + width;
+    if (writeBegin >= dmaDataAddressEnd || writeEnd <= dmaDataAddressBegin) {
+        return;
+    }
+    if (dmaDataWrites.size() >= maxDMADataWrites) {
+        ++dmaDataWritesDropped;
+        return;
+    }
+    dmaDataWrites.push_back({m_activeDMATransfer[channel], address, value, width, channel});
 }
 
 void SCUTracer::DSPDMA(bool toD0, uint32 addrD0, uint8 addrDSP, uint8 count, uint8 addrInc, bool hold) {

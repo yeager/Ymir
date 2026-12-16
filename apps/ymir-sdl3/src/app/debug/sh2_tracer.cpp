@@ -118,7 +118,7 @@ void SH2Tracer::MemoryWrite(ymir::debug::SH2MemoryAccessOrigin origin, uint8 dma
 
 void SH2Tracer::MemoryRead(ymir::debug::SH2MemoryAccessOrigin origin, uint8 dmaChannel, uint32 instructionPC,
                            uint32 address, uint8 width) {
-    if (!traceMemoryReads || (memoryReadPCFilterEnabled
+    if (!traceMemoryReads || !IsMemoryReadFrameInRange() || (memoryReadPCFilterEnabled
                               && (origin != ymir::debug::SH2MemoryAccessOrigin::CPU || instructionPC != memoryReadPC))
         || (memoryReadAddressRangeEnabled
             && (address < memoryReadAddressBegin || address >= memoryReadAddressEnd))) {
@@ -136,7 +136,7 @@ void SH2Tracer::MemoryRead(ymir::debug::SH2MemoryAccessOrigin origin, uint8 dmaC
             callerTarget = callStack.back().target;
         }
     }
-    const uint64 vdp1Frame = !memoryReadPCFilterEnabled || currentVDP1FrameIndex == nullptr
+    const uint64 vdp1Frame = (!memoryReadPCFilterEnabled && !memoryReadFrameRangeEnabled) || currentVDP1FrameIndex == nullptr
                                  ? ~uint64{0}
                                  : currentVDP1FrameIndex->load(std::memory_order_relaxed);
     memoryReads.Write({vdp1Frame, origin, dmaChannel, instructionPC, callerReturnAddress, callerTarget, address,

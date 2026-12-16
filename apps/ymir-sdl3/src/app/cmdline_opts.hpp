@@ -60,6 +60,7 @@ struct CommandLineOptions {
     bool captureScreenshotAtEnd = false;
     unsigned captureSaveStateSlot = 0;
     bool captureNoPresent = false;
+    bool captureNoInstructionTrace = false;
     bool captureNoRender = false;
     bool captureVDP2MemoryWrites = false;
     bool captureSCUDMATrace = false;
@@ -84,6 +85,9 @@ struct CommandLineOptions {
     bool captureSH2MemoryReadPCFilter = false;
     unsigned captureSH2MemoryReadPC = 0;
     bool captureSH2MemoryReadRegisterSnapshots = false;
+    bool captureSH2MemoryReadFrameRange = false;
+    unsigned captureSH2MemoryReadFrameBegin = 0;
+    unsigned captureSH2MemoryReadFrameEnd = 0;
     bool captureSH2MemoryWrites = false;
     unsigned captureSH2MemoryWriteBegin = 0;
     unsigned captureSH2MemoryWriteEnd = 0;

@@ -64,7 +64,7 @@ void SCUTracer::DMA(uint8 channel, uint32 srcAddr, uint32 dstAddr, uint32 xferCo
         return;
     }
 
-    const DMAInfo entry{m_dmaCounter, srcAddr, dstAddr, xferCount, srcAddrInc, dstAddrInc, indirectAddr, indirect,
+    const DMAInfo entry{m_dmaCounter, kUnknownCaptureFrame, srcAddr, dstAddr, xferCount, srcAddrInc, dstAddrInc, indirectAddr, indirect,
                         channel};
     if (channel < std::size(m_activeDMATransfer)) {
         m_activeDMATransfer[channel] = entry.counter;

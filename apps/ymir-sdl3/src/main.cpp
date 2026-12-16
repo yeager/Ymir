@@ -95,6 +95,9 @@ int main(int argc, char **argv) {
                           cxxopts::value(progOpts.captureSaveStateSlot)->default_value("0"));
     options.add_options()("capture-no-present", "Run a deterministic frame capture without presenting GUI frames",
                           cxxopts::value(progOpts.captureNoPresent)->default_value("false"));
+    options.add_options()("capture-no-instruction-trace",
+                          "Keep SH-2 instruction tracing disabled during a debug capture",
+                          cxxopts::value(progOpts.captureNoInstructionTrace)->default_value("false"));
     options.add_options()("capture-no-render", "Run a memory/trace-only capture with the VDP null renderer",
                           cxxopts::value(progOpts.captureNoRender)->default_value("false"));
     options.add_options()("trace-vdp2-writes", "Record bounded VDP2 VRAM/CRAM writes during a frame capture",
@@ -128,6 +131,9 @@ int main(int argc, char **argv) {
                           cxxopts::value(progOpts.captureSH2MemoryReadBegin));
     options.add_options()("trace-sh2-reads-end", "Exclusive physical bus address for a bounded SH-2 data-read trace",
                           cxxopts::value(progOpts.captureSH2MemoryReadEnd));
+    options.add_options()("trace-sh2-reads-frame-range",
+                          "Restrict SH-2 data-read tracing to VDP1 frames in the half-open BEGIN:END interval",
+                          cxxopts::value<std::string>());
     options.add_options()("trace-sh2-reads-pc", "Capture SH-2 data reads executed by this exact instruction PC",
                           cxxopts::value(progOpts.captureSH2MemoryReadPC));
     options.add_options()("trace-sh2-read-registers",
@@ -268,6 +274,22 @@ int main(int argc, char **argv) {
             }
             progOpts.captureVDP2FrameRange = true;
         }
+        if (result.count("trace-sh2-reads-frame-range") != 0) {
+            const std::string spec = result["trace-sh2-reads-frame-range"].as<std::string>();
+            const size_t separator = spec.find(':');
+            const auto parseFrame = [](std::string_view text, unsigned &value) {
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return error == std::errc{} && end == text.data() + text.size();
+            };
+            if (separator == std::string::npos || spec.find(':', separator + 1) != std::string::npos ||
+                !parseFrame(std::string_view(spec).substr(0, separator), progOpts.captureSH2MemoryReadFrameBegin) ||
+                !parseFrame(std::string_view(spec).substr(separator + 1), progOpts.captureSH2MemoryReadFrameEnd) ||
+                progOpts.captureSH2MemoryReadFrameBegin >= progOpts.captureSH2MemoryReadFrameEnd) {
+                fmt::println("invalid --trace-sh2-reads-frame-range '{}'; expected nonempty BEGIN:END", spec);
+                return -1;
+            }
+            progOpts.captureSH2MemoryReadFrameRange = true;
+        }
         if (result.count("trace-sh2-writes-frame-range") != 0) {
             const std::string spec = result["trace-sh2-writes-frame-range"].as<std::string>();
             const size_t separator = spec.find(':');
@@ -391,6 +413,10 @@ int main(int argc, char **argv) {
             fmt::println("--trace-sh2-reads-begin and --trace-sh2-reads-end must be specified together");
             return -1;
         }
+        if (progOpts.captureSH2MemoryReadFrameRange && !progOpts.captureSH2MemoryReads) {
+            fmt::println("--trace-sh2-reads-frame-range requires an SH-2 read address range or PC filter");
+            return -1;
+        }
         if (progOpts.captureSH2MemoryReadRegisterSnapshots && !progOpts.captureSH2MemoryReads) {
             fmt::println("--trace-sh2-read-registers requires an SH-2 read address range or PC filter");
             return -1;
@@ -449,6 +475,11 @@ int main(int argc, char **argv) {
         }
         if (progOpts.captureSaveStateSlot != 0 && (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {
             fmt::println("--capture-save-state requires a frame capture and --dump-memory");
+            return -1;
+        }
+        if (progOpts.captureNoInstructionTrace &&
+            (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup || !progOpts.enableDebugTracing)) {
+            fmt::println("--capture-no-instruction-trace requires --debug, a frame capture, and --dump-memory");
             return -1;
         }
         if (progOpts.captureNoPresent && (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {

@@ -1281,6 +1281,12 @@ void App::RunEmulator() {
 
     if (m_options.enableDebugTracing) {
         m_context.EnqueueEvent(events::emu::SetDebugTrace(true));
+        if (m_options.captureNoInstructionTrace) {
+            m_context.EnqueueEvent(events::emu::RunFunction([](SharedContext &ctx) {
+                ctx.tracers.masterSH2.SetInstructionTraceEnabled(false);
+                ctx.tracers.slaveSH2.SetInstructionTraceEnabled(false);
+            }));
+        }
     }
     if (m_options.captureVDP2MemoryWrites) {
         auto &tracer = m_context.tracers.VDP2Memory;
@@ -1302,6 +1308,9 @@ void App::RunEmulator() {
             tracer->memoryReadAddressEnd = m_options.captureSH2MemoryReadEnd;
             tracer->memoryReadPCFilterEnabled = m_options.captureSH2MemoryReadPCFilter;
             tracer->memoryReadPC = m_options.captureSH2MemoryReadPC;
+            tracer->memoryReadFrameRangeEnabled = m_options.captureSH2MemoryReadFrameRange;
+            tracer->memoryReadFrameBegin = m_options.captureSH2MemoryReadFrameBegin;
+            tracer->memoryReadFrameEnd = m_options.captureSH2MemoryReadFrameEnd;
             tracer->ResetMemoryReadTrace();
         }
     }

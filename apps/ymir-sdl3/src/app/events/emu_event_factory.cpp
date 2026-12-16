@@ -830,7 +830,7 @@ void DumpAllMemory(SharedContext &ctx) {
                           << "capture_frame_index=zero_based_capture_loop_frame\n"
                           << "capture_frame_empty_outside_capture_loop=1\n"
                           << "frame_range_enabled="
-                          << (ctx.tracers.masterSH2.traceMemoryWriteFrameRange ? 1 : 0) << '\n'
+                          << (ctx.tracers.masterSH2.memoryWriteFrameRangeEnabled ? 1 : 0) << '\n'
                           << "frame_begin=" << ctx.tracers.masterSH2.memoryWriteFrameBegin << '\n'
                           << "frame_end_exclusive=" << ctx.tracers.masterSH2.memoryWriteFrameEnd << '\n'
                           << "trace_rows=" << sh2MemoryRows << '\n'
@@ -974,7 +974,7 @@ void DumpAllMemory(SharedContext &ctx) {
                  << "capture_frame_index=zero_based_capture_loop_frame\n"
                  << "capture_frame_empty_outside_capture_loop=1\n"
                  << "frame_range_enabled="
-                 << (ctx.tracers.masterSH2.traceMemoryWriteFrameRange ? 1 : 0) << '\n'
+                 << (ctx.tracers.masterSH2.memoryWriteFrameRangeEnabled ? 1 : 0) << '\n'
                  << "frame_begin=" << ctx.tracers.masterSH2.memoryWriteFrameBegin << '\n'
                  << "frame_end_exclusive=" << ctx.tracers.masterSH2.memoryWriteFrameEnd << '\n'
                  << "address_begin=0x" << std::hex << ctx.tracers.masterSH2.memoryWriteAddressBegin << '\n'
@@ -992,7 +992,9 @@ void DumpAllMemory(SharedContext &ctx) {
     }
     if (sh2MemoryReadTraceEnabled) {
         const bool includeReadFrame = ctx.tracers.masterSH2.memoryReadPCFilterEnabled
-                                      || ctx.tracers.slaveSH2.memoryReadPCFilterEnabled;
+                                      || ctx.tracers.slaveSH2.memoryReadPCFilterEnabled
+                                      || ctx.tracers.masterSH2.memoryReadFrameRangeEnabled
+                                      || ctx.tracers.slaveSH2.memoryReadFrameRangeEnabled;
         std::ofstream out{dumpPath / "sh2-memory-read-trace.csv"};
         bool written = false;
         size_t rows = 0;
@@ -1156,11 +1158,18 @@ void DumpAllMemory(SharedContext &ctx) {
                  << "master_dropped=" << ctx.tracers.masterSH2.memoryReadsDropped << '\n'
                  << "slave_dropped=" << ctx.tracers.slaveSH2.memoryReadsDropped << '\n';
         if (includeReadFrame) {
+            manifest << "frame_index_column=vdp1_frame\n";
+        }
+        if (ctx.tracers.masterSH2.memoryReadPCFilterEnabled) {
             manifest << "instruction_pc_filter_enabled=1\n"
                      << "instruction_pc=0x" << std::hex << ctx.tracers.masterSH2.memoryReadPC << std::dec << '\n'
-                     << "frame_index_column=vdp1_frame\n"
                      << "address_filter_enabled=" << (ctx.tracers.masterSH2.memoryReadAddressRangeEnabled ? 1 : 0)
                      << '\n';
+        }
+        if (ctx.tracers.masterSH2.memoryReadFrameRangeEnabled) {
+            manifest << "sh2_ram_read_frame_range_enabled=1\n"
+                     << "sh2_ram_read_frame_begin=" << ctx.tracers.masterSH2.memoryReadFrameBegin << '\n'
+                     << "sh2_ram_read_frame_end_exclusive=" << ctx.tracers.masterSH2.memoryReadFrameEnd << '\n';
         }
         if (registerSnapshotsRequested) {
             manifest << "register_snapshot_file=sh2-memory-read-register-snapshots.csv\n"
@@ -1628,6 +1637,14 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
         }
         if (captureScreenshot) {
             ctx.EnqueueEvent(events::gui::TakeScreenshot());
+        }
+        if (quitWhenComplete && !captureScreenshot &&
+            vdp.GetRenderer().GetType() == ymir::vdp::VDPRendererType::Software) {
+            // Stop the renderer while it is still synchronous. Re-enabling
+            // renderer threads immediately before shutdown races their teardown.
+            if (auto result = vdp.UseNullRenderer(); !result) {
+                devlog::error<grp::base>("Could not stop capture renderer: {}", result.Error().message);
+            }
         }
         if (quitWhenComplete) {
             ctx.EnqueueEvent(events::gui::Quit());

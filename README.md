@@ -336,6 +336,15 @@ read and register-snapshot CSV rows. Omitting the PC option preserves the v2
 CSV schemas and existing address-range behavior. DMAC rows cannot match a CPU
 instruction PC and are excluded in PC-filter mode.
 
+For frame captures with `--debug`, `--capture-no-instruction-trace` disables
+the full SH-2 instruction histories while keeping explicitly requested memory
+traces enabled. This avoids writing large instruction CSV files.
+
+`--trace-sh2-reads-frame-range BEGIN:END` restricts reads and their register
+snapshots to the half-open VDP1 frame interval. It requires a read address range
+or PC filter. Both CSV files include the frame index and the bundle records the
+selected interval. Frame indices refer to the active VDP1 frame during the read.
+
 `--trace-sh2-writes-begin ADDRESS --trace-sh2-writes-end ADDRESS` records
 master and slave SH-2 data writes in an independently selected, start-inclusive
 and end-exclusive physical bus-address range during that same deterministic

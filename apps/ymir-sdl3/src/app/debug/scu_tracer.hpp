@@ -20,11 +20,9 @@ struct SCUTracer final : ymir::debug::ISCUTracer {
     void ClearInterrupts();
     void ClearDMATransfers();
     void ClearDSPDMATransfers();
-    void SetCaptureFrame(uint32 frame) { m_captureFrame = frame; }
     void RecordCaptureFrame(uint32 frame, uint64 vdp1FrameBefore, uint64 vdp1FrameAfter) {
         captureFrameInfo.push_back({frame, vdp1FrameBefore, vdp1FrameAfter});
     }
-    void ClearCaptureFrame() { m_captureFrame = kUnknownCaptureFrame; }
 
     void DebugPortWrite(uint8 ch);
 

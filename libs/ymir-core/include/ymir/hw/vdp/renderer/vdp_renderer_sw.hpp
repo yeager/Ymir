@@ -988,7 +988,6 @@ private:
 
     // Current display framebuffer.
     std::array<uint32, kMaxResH * kMaxResV> m_framebuffer;
-    std::atomic<uint64> m_vdp2CurrentFrameIndex{std::numeric_limits<uint64>::max()};
 
     // Retrieves the current set of VDP2 registers.
     VDP2Regs &VDP2GetRegs();

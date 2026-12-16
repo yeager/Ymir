@@ -43,6 +43,16 @@ struct SH2Tracer final : ymir::debug::ISH2Tracer {
     uint32 memoryReadAddressEnd = 0;
     bool memoryReadPCFilterEnabled = false;
     uint32 memoryReadPC = 0;
+    bool memoryReadFrameRangeEnabled = false;
+    uint64 memoryReadFrameBegin = 0;
+    uint64 memoryReadFrameEnd = 0;
+
+    bool IsMemoryReadFrameInRange() const {
+        if (!memoryReadFrameRangeEnabled) return true;
+        if (currentVDP1FrameIndex == nullptr) return false;
+        const uint64 frame = currentVDP1FrameIndex->load(std::memory_order_relaxed);
+        return frame >= memoryReadFrameBegin && frame < memoryReadFrameEnd;
+    }
 
     struct InstructionInfo {
         uint64 emulationFrame;
@@ -201,15 +211,6 @@ struct SH2Tracer final : ymir::debug::ISH2Tracer {
         return info;
     }
 
-    void SetCaptureFrameIndex(uint32 frameIndex) {
-        currentCaptureFrame = frameIndex;
-        captureFrameActive = true;
-    }
-
-    void ClearCaptureFrameIndex() {
-        captureFrameActive = false;
-    }
-
 private:
     uint32 m_interruptCounter = 0;
     uint32 m_divisionCounter = 0;
@@ -233,7 +234,7 @@ private:
     bool IsMemoryReadTracingEnabled() const final { return traceMemoryReads; }
     bool IsMemoryReadRegisterSnapshotTracingEnabled() const final { return traceMemoryReadRegisterSnapshots; }
     bool ShouldCaptureMemoryReadRegisterSnapshot(uint32 instructionPC, uint32 address) const final {
-        return traceMemoryReadRegisterSnapshots
+        return traceMemoryReadRegisterSnapshots && IsMemoryReadFrameInRange()
                && (!memoryReadPCFilterEnabled || instructionPC == memoryReadPC)
                && (!memoryReadAddressRangeEnabled
                    || (address >= memoryReadAddressBegin && address < memoryReadAddressEnd));

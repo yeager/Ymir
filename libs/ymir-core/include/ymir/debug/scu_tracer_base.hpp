@@ -62,6 +62,9 @@ struct ISCUTracer {
     /// @param[in] addrInc the D0 address increment per transfer
     /// @param[in] hold indicates if the D0 address will be updated (`false`) or not (`true`) after the transfer
     virtual void DSPDMA(bool toD0, uint32 addrD0, uint8 addrDSP, uint8 count, uint8 addrInc, bool hold) {}
+
+    /// @brief Reports one longword transferred between the DSP and D0.
+    virtual void DSPDMAData(bool toD0, uint32 addrD0, uint8 bank, uint8 offset, uint32 value) {}
 };
 
 } // namespace ymir::debug

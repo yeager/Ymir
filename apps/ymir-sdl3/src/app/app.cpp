@@ -1326,6 +1326,19 @@ void App::RunEmulator() {
             tracer->ResetMemoryWriteTrace();
         }
     }
+    if (m_options.captureSCUDSPDMATrace) {
+        auto &tracer = m_context.tracers.SCU;
+        tracer.traceDSPDMA = true;
+        tracer.captureDSPDMA = true;
+        tracer.currentVDP1FrameIndex = &m_context.tracers.VDP.currentFrame;
+        tracer.dspDMAFrameBegin = m_options.captureSCUDSPDMAFrameBegin;
+        tracer.dspDMAFrameEnd = m_options.captureSCUDSPDMAFrameEnd;
+        tracer.ClearDSPDMATransfers();
+        tracer.dspDMACapture.clear();
+        tracer.dspDMACaptureDropped = 0;
+        tracer.dspDMADataCapture.clear();
+        tracer.dspDMADataCaptureDropped = 0;
+    }
     if (m_options.captureSCUDMAData) {
         m_context.tracers.SCU.traceDMA = true;
         m_context.tracers.SCU.traceDMAData = true;

@@ -102,6 +102,27 @@ void SCUTracer::DSPDMA(bool toD0, uint32 addrD0, uint8 addrDSP, uint8 count, uin
     }
 
     dspDmaTransfers.Write({m_dspDmaCounter++, addrD0, addrDSP, count, addrInc, toD0, hold});
+    if (captureDSPDMA && currentVDP1FrameIndex) {
+        const uint64 frame = currentVDP1FrameIndex->load(std::memory_order_relaxed);
+        if (frame >= dspDMAFrameBegin && frame < dspDMAFrameEnd) {
+            if (dspDMACapture.size() < kMaxDSPDMACaptureRows) {
+                dspDMACapture.push_back({frame, m_dspDmaCounter - 1, addrD0, addrDSP, count, addrInc, toD0, hold});
+            } else {
+                ++dspDMACaptureDropped;
+            }
+        }
+    }
+}
+
+void SCUTracer::DSPDMAData(bool toD0, uint32 addrD0, uint8 bank, uint8 offset, uint32 value) {
+    if (!captureDSPDMA || !currentVDP1FrameIndex || m_dspDmaCounter == 0) return;
+    const uint64 frame = currentVDP1FrameIndex->load(std::memory_order_relaxed);
+    if (frame < dspDMAFrameBegin || frame >= dspDMAFrameEnd) return;
+    if (dspDMADataCapture.size() < kMaxDSPDMADataCaptureRows) {
+        dspDMADataCapture.push_back({frame, m_dspDmaCounter - 1, addrD0, value, bank, offset, toD0});
+    } else {
+        ++dspDMADataCaptureDropped;
+    }
 }
 
 } // namespace app

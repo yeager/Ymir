@@ -4,6 +4,7 @@
 
 #include <util/ring_buffer.hpp>
 
+#include <atomic>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -30,6 +31,27 @@ struct SCUTracer final : ymir::debug::ISCUTracer {
     bool traceDMA = false;
     bool traceDSPDMA = false;
     bool traceDMAData = false;
+    bool captureDSPDMA = false;
+    const std::atomic_uint64_t *currentVDP1FrameIndex = nullptr;
+    uint64 dspDMAFrameBegin = 0, dspDMAFrameEnd = 0;
+    static constexpr size_t kMaxDSPDMACaptureRows = 1'000'000;
+    struct DSPDMACaptureInfo {
+        uint64 frame;
+        uint32 transfer, address;
+        uint8 dspAddress, count, increment;
+        bool toD0, hold;
+    };
+    std::vector<DSPDMACaptureInfo> dspDMACapture;
+    uint64 dspDMACaptureDropped = 0;
+    struct DSPDMADataCaptureInfo {
+        uint64 frame;
+        uint32 transfer, address, value;
+        uint8 bank, offset;
+        bool toD0;
+    };
+    static constexpr size_t kMaxDSPDMADataCaptureRows = 1'000'000;
+    std::vector<DSPDMADataCaptureInfo> dspDMADataCapture;
+    uint64 dspDMADataCaptureDropped = 0;
     uint32 dmaDataAddressBegin = 0;
     uint32 dmaDataAddressEnd = 0;
 
@@ -116,6 +138,7 @@ private:
     void DMADataWrite(uint8 channel, uint32 address, uint32 value, uint8 width) final;
 
     void DSPDMA(bool toD0, uint32 addrD0, uint8 addrDSP, uint8 count, uint8 addrInc, bool hold) final;
+    void DSPDMAData(bool toD0, uint32 addrD0, uint8 bank, uint8 offset, uint32 value) final;
 };
 
 } // namespace app

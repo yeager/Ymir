@@ -64,6 +64,8 @@ struct CommandLineOptions {
     bool captureNoRender = false;
     bool captureVDP2MemoryWrites = false;
     bool captureSCUDMATrace = false;
+    bool captureSCUDSPDMATrace = false;
+    unsigned captureSCUDSPDMAFrameBegin = 0, captureSCUDSPDMAFrameEnd = 0;
     std::filesystem::path captureVDP2RenderStatePath;
     std::filesystem::path captureVDP2RenderedFramesPath;
     std::filesystem::path captureVDPFrameSnapshotsPath;

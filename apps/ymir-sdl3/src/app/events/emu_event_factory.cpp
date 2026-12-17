@@ -842,6 +842,41 @@ void DumpAllMemory(SharedContext &ctx) {
                           << "bundle_complete=" << (sh2MemoryWritten ? 1 : 0) << '\n';
         WriteSH2FrameReceipt(sh2MemoryManifest, ctx.tracers.masterSH2, ctx.tracers.slaveSH2);
     }
+    if (ctx.tracers.SCU.captureDSPDMA) {
+        const auto &tracer = ctx.tracers.SCU;
+        std::ofstream out{dumpPath / "scu-dsp-dma-trace.csv"};
+        out << "vdp1_frame,row,transfer,bus_address,dsp_address,count,increment,to_bus,hold\n";
+        size_t row = 0;
+        for (const auto &entry : tracer.dspDMACapture) {
+            out << entry.frame << ',' << row++ << ',' << entry.transfer << ",0x" << std::hex << entry.address << std::dec << ','
+                << static_cast<unsigned>(entry.dspAddress) << ',' << static_cast<unsigned>(entry.count) << ','
+                << static_cast<unsigned>(entry.increment) << ',' << entry.toD0 << ',' << entry.hold << '\n';
+        }
+        out.close();
+        const bool written = static_cast<bool>(out);
+        std::ofstream dataOut{dumpPath / "scu-dsp-dma-data.csv"};
+        dataOut << "vdp1_frame,row,transfer,bus_address,bank,offset,value,to_bus\n";
+        row = 0;
+        for (const auto &entry : tracer.dspDMADataCapture) {
+            dataOut << entry.frame << ',' << row++ << ',' << entry.transfer << ",0x" << std::hex << entry.address
+                    << std::dec << ',' << static_cast<unsigned>(entry.bank) << ',' << static_cast<unsigned>(entry.offset)
+                    << ",0x" << std::hex << entry.value << std::dec << ',' << entry.toD0 << '\n';
+        }
+        dataOut.close();
+        const bool dataWritten = static_cast<bool>(dataOut);
+        std::ofstream manifest{dumpPath / "scu-dsp-dma-trace-bundle.txt"};
+        manifest << "format=ymir-scu-dsp-dma-trace-v1\n"
+                 << "trace_file_complete=" << written << '\n'
+                 << "frame_begin=" << tracer.dspDMAFrameBegin << '\n'
+                 << "frame_end_exclusive=" << tracer.dspDMAFrameEnd << '\n'
+                 << "trace_rows=" << tracer.dspDMACapture.size() << '\n'
+                 << "dropped_rows=" << tracer.dspDMACaptureDropped << '\n'
+                 << "data_trace_file_complete=" << dataWritten << '\n'
+                 << "data_rows=" << tracer.dspDMADataCapture.size() << '\n'
+                 << "data_dropped_rows=" << tracer.dspDMADataCaptureDropped << '\n'
+                 << "bundle_complete=" << (written && dataWritten && tracer.dspDMACaptureDropped == 0 &&
+                                            tracer.dspDMADataCaptureDropped == 0) << '\n';
+    }
     std::ofstream scuDMAOut{dumpPath / "scu-dma-trace.csv"};
     bool scuDMAWritten = false;
     if (!scuDMAOut) {

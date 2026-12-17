@@ -18,10 +18,6 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <vector>
 
 int main(int argc, char **argv) {
     constexpr unsigned kMaxCaptureFrames = 60000;
@@ -102,6 +98,9 @@ int main(int argc, char **argv) {
                           cxxopts::value(progOpts.captureNoRender)->default_value("false"));
     options.add_options()("trace-vdp2-writes", "Record bounded VDP2 VRAM/CRAM writes during a frame capture",
                           cxxopts::value(progOpts.captureVDP2MemoryWrites)->default_value("false"));
+    options.add_options()("trace-scu-dsp-dma-frame-range",
+                          "Capture SCU DSP DMA starts in the half-open VDP1 frame interval BEGIN:END",
+                          cxxopts::value<std::string>());
     options.add_options()("trace-scu-dma", "Record SCU DMA transfer starts during a frame capture",
                           cxxopts::value(progOpts.captureSCUDMATrace)->default_value("false"));
     options.add_options()("trace-vdp2-render-state", "Write bounded NBG0 render-state CSV to this path",
@@ -273,6 +272,22 @@ int main(int argc, char **argv) {
                 return -1;
             }
             progOpts.captureVDP2FrameRange = true;
+        }
+        if (result.count("trace-scu-dsp-dma-frame-range") != 0) {
+            const std::string spec = result["trace-scu-dsp-dma-frame-range"].as<std::string>();
+            const size_t separator = spec.find(':');
+            const auto parseFrame = [](std::string_view text, unsigned &value) {
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+                return error == std::errc{} && end == text.data() + text.size();
+            };
+            if (separator == std::string::npos || spec.find(':', separator + 1) != std::string::npos ||
+                !parseFrame(std::string_view(spec).substr(0, separator), progOpts.captureSCUDSPDMAFrameBegin) ||
+                !parseFrame(std::string_view(spec).substr(separator + 1), progOpts.captureSCUDSPDMAFrameEnd) ||
+                progOpts.captureSCUDSPDMAFrameBegin >= progOpts.captureSCUDSPDMAFrameEnd) {
+                fmt::println("invalid --trace-scu-dsp-dma-frame-range '{}'; expected nonempty BEGIN:END", spec);
+                return -1;
+            }
+            progOpts.captureSCUDSPDMATrace = true;
         }
         if (result.count("trace-sh2-reads-frame-range") != 0) {
             const std::string spec = result["trace-sh2-reads-frame-range"].as<std::string>();
@@ -562,6 +577,11 @@ int main(int argc, char **argv) {
                     return -1;
                 }
             }
+        }
+        if (progOpts.captureSCUDSPDMATrace
+            && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {
+            fmt::println("--trace-scu-dsp-dma-frame-range requires --debug, a frame capture, and --dump-memory");
+            return -1;
         }
         if (progOpts.captureSCUDMATrace
             && (!progOpts.enableDebugTracing || captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup)) {

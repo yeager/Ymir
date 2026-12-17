@@ -345,6 +345,16 @@ snapshots to the half-open VDP1 frame interval. It requires a read address range
 or PC filter. Both CSV files include the frame index and the bundle records the
 selected interval. Frame indices refer to the active VDP1 frame during the read.
 
+`--trace-scu-dsp-dma-frame-range BEGIN:END` records SCU DSP DMA starts
+in a half-open VDP1 frame interval. It requires `--debug`, a frame capture
+and `--dump-memory`. The dump includes `scu-dsp-dma-trace.csv` and
+`scu-dsp-dma-trace-bundle.txt`. The bundle reports dropped rows and whether
+the CSV was written completely. Addresses and counts describe the transfer
+at its start. The `scu-dsp-dma-data.csv` file records each transferred
+longword with its bus address, DSP bank and offset, value and direction.
+The `transfer` column joins both files. The bundle also reports dropped data
+rows and whether the data file was written completely.
+
 `--trace-sh2-writes-begin ADDRESS --trace-sh2-writes-end ADDRESS` records
 master and slave SH-2 data writes in an independently selected, start-inclusive
 and end-exclusive physical bus-address range during that same deterministic

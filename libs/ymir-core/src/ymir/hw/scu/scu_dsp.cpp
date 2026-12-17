@@ -162,6 +162,7 @@ bool SCUDSP::RunDMA(uint64 cycles) {
     uint8 programRAMIndex = dmaPC;
 
     do {
+        const uint32 transferAddress = dmaAddrD0;
         if (toD0) {
             // Data RAM -> D0
             if (m_bus.IsBusWait(dmaAddrD0, sizeof(uint32), true)) {
@@ -170,6 +171,12 @@ bool SCUDSP::RunDMA(uint64 cycles) {
             }
 
             const uint32 value = useDataRAM ? dataRAM[ctIndex][CT.array[ctIndex]] : ~0u;
+            if constexpr (debug) {
+                if (m_tracer) {
+                    m_tracer->DSPDMAData(true, transferAddress, static_cast<uint8>(ctIndex),
+                                         useDataRAM ? CT.array[ctIndex] : 0, value);
+                }
+            }
             if (bus == BusID::ABus) {
                 // A-Bus -> one 32-bit write
                 m_bus.Write<uint32>(dmaAddrD0, value);
@@ -206,6 +213,12 @@ bool SCUDSP::RunDMA(uint64 cycles) {
                 // WRAM -> one 32-bit read
                 value = m_bus.Read<uint32>(dmaAddrD0);
                 dmaAddrD0 += dmaAddrInc;
+            }
+            if constexpr (debug) {
+                if (m_tracer) {
+                    m_tracer->DSPDMAData(false, transferAddress, static_cast<uint8>(ctIndex),
+                                         useDataRAM ? CT.array[ctIndex] : programRAMIndex, value);
+                }
             }
             if (useDataRAM) {
                 dataRAM[ctIndex][CT.array[ctIndex]] = value;

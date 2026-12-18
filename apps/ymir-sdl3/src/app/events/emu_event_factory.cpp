@@ -1435,6 +1435,8 @@ EmuEvent DumpMemory() {
     return RunFunction(DumpAllMemory);
 }
 
+static void InsertPeripheral(peripheral::PeripheralType type, peripheral::PeripheralPort &port);
+
 EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32 controlPadStartHoldFrames,
                           uint32 controlPadStartRepeatFrame, uint32 controlPadStartRepeatHoldFrames,
                           uint32 controlPadAFrame, uint32 controlPadAHoldFrames, uint32 controlPadCFrame,
@@ -1574,6 +1576,17 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
         std::uint16_t managedButtons = 0;
         for (const auto &input : scheduledInputs) managedButtons |= input.buttonMask;
         const std::uint16_t initialManagedButtons = static_cast<std::uint16_t>(controlPad.buttons) & managedButtons;
+        const unsigned mousePortIndex = shuttleMouseInputs.empty() ? 0 : shuttleMouseInputs.front().port;
+        auto &mousePort = mousePortIndex == 0 ? ctx.saturn.instance->SMPC.GetPeripheralPort1()
+                                             : ctx.saturn.instance->SMPC.GetPeripheralPort2();
+        const auto initialPeripheralType = mousePort.GetPeripheral().GetType();
+        bool connectedForCapture = false;
+        util::ScopeGuard restorePeripheral{[&] {
+            if (connectedForCapture) {
+                std::unique_lock lock{ctx.locks.peripherals};
+                InsertPeripheral(initialPeripheralType, mousePort);
+            }
+        }};
         const auto initialMouseCapture = scheduledMouseCapture;
         util::ScopeGuard restoreMouseCapture{[&] { scheduledMouseCapture = initialMouseCapture; }};
         for (uint32 frame = 0; frame < frameCount; frame++) {
@@ -1585,6 +1598,12 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
             }
             const std::uint16_t buttons = static_cast<std::uint16_t>(controlPad.buttons);
             controlPad.buttons = static_cast<Button>((buttons & ~managedButtons) | (managedButtons & ~pressedButtons));
+            if (!shuttleMouseInputs.empty() && shuttleMouseInputs.front().connectFrame >= 0 &&
+                frame == static_cast<uint32>(shuttleMouseInputs.front().connectFrame)) {
+                std::unique_lock lock{ctx.locks.peripherals};
+                InsertPeripheral(peripheral::PeripheralType::ShuttleMouse, mousePort);
+                connectedForCapture = true;
+            }
             if (!shuttleMouseInputs.empty()) {
                 scheduledMouseCapture = {.port = shuttleMouseInputs.front().port + 1};
                 for (const auto &input : shuttleMouseInputs) {

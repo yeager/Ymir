@@ -14,6 +14,7 @@ struct ScheduledControlPadInput {
 
 struct ScheduledShuttleMouseInput {
     unsigned port = 0;
+    int connectFrame = -1;
     unsigned frame = 0;
     int deltaX = 0;
     int deltaY = 0;
@@ -55,6 +56,7 @@ struct CommandLineOptions {
     std::vector<ScheduledControlPadInput> captureControlPadInputs;
     std::vector<ScheduledShuttleMouseInput> captureShuttleMouseInputs;
     unsigned captureShuttleMousePort = 1;
+    int captureShuttleMouseConnectFrame = -1;
     bool captureControlPadC = false;
     unsigned captureControlPadCFrame = 0;
     unsigned captureControlPadCHoldFrames = 0;

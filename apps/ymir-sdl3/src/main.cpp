@@ -79,6 +79,9 @@ int main(int argc, char **argv) {
     options.add_options()("capture-mouse-port",
                           "Saturn port for scheduled Shuttle Mouse input (1 or 2, default 1)",
                           cxxopts::value(progOpts.captureShuttleMousePort));
+    options.add_options()("capture-mouse-connect-frame",
+                          "Connect the scheduled Shuttle Mouse at this zero-based capture frame",
+                          cxxopts::value(progOpts.captureShuttleMouseConnectFrame));
     options.add_options()("capture-mouse-input",
                           "Schedule Shuttle Mouse input as FRAME:DX:DY:BUTTON:HOLD (repeatable; relative motion is one frame; button is none/start/left/middle/right)",
                           cxxopts::value<std::vector<std::string>>());
@@ -423,6 +426,7 @@ int main(int argc, char **argv) {
                 }
                 input.buttonMask = mask;
                 input.port = progOpts.captureShuttleMousePort - 1;
+                input.connectFrame = progOpts.captureShuttleMouseConnectFrame;
                 progOpts.captureShuttleMouseInputs.push_back(input);
             }
         }
@@ -574,14 +578,22 @@ int main(int argc, char **argv) {
                 }
             }
         }
+        if (result.count("capture-mouse-connect-frame") != 0 &&
+            (progOpts.captureShuttleMouseConnectFrame < 0 ||
+             static_cast<unsigned>(progOpts.captureShuttleMouseConnectFrame) >= captureFrameCount ||
+             progOpts.captureShuttleMouseInputs.empty())) {
+            fmt::println("--capture-mouse-connect-frame requires scheduled mouse input and a frame within the capture");
+            return -1;
+        }
         if (!progOpts.captureShuttleMouseInputs.empty()) {
             if (captureFrameCount == 0 || !progOpts.dumpMemoryAtStartup) {
                 fmt::println("--capture-mouse-input requires --capture-frames or --capture-boot-frames and --dump-memory");
                 return -1;
             }
             for (const auto &input : progOpts.captureShuttleMouseInputs) {
-                if (input.frame >= captureFrameCount || input.holdFrames > captureFrameCount - input.frame) {
-                    fmt::println("--capture-mouse-input frame and hold must fit within the capture");
+                if (input.frame >= captureFrameCount || input.holdFrames > captureFrameCount - input.frame ||
+                    (input.connectFrame >= 0 && input.frame < static_cast<unsigned>(input.connectFrame))) {
+                    fmt::println("--capture-mouse-input must fit within the capture and follow mouse connection");
                     return -1;
                 }
             }

@@ -76,8 +76,11 @@ int main(int argc, char **argv) {
     options.add_options()("capture-pad-input",
                           "Schedule Control Pad 1 input as FRAME:BUTTON:HOLD (repeatable; all standard buttons)",
                           cxxopts::value<std::vector<std::string>>());
+    options.add_options()("capture-mouse-port",
+                          "Saturn port for scheduled Shuttle Mouse input (1 or 2, default 1)",
+                          cxxopts::value(progOpts.captureShuttleMousePort));
     options.add_options()("capture-mouse-input",
-                          "Schedule Shuttle Mouse 1 input as FRAME:DX:DY:BUTTON:HOLD (repeatable; relative motion is one frame; button is none/start/left/middle/right)",
+                          "Schedule Shuttle Mouse input as FRAME:DX:DY:BUTTON:HOLD (repeatable; relative motion is one frame; button is none/start/left/middle/right)",
                           cxxopts::value<std::vector<std::string>>());
     options.add_options()("capture-c-frame", "Zero-based capture frame at which to assert Control Pad 1 C",
                           cxxopts::value(progOpts.captureControlPadCFrame));
@@ -373,6 +376,10 @@ int main(int argc, char **argv) {
                 progOpts.captureControlPadInputs.push_back(input);
             }
         }
+        if (progOpts.captureShuttleMousePort < 1 || progOpts.captureShuttleMousePort > 2) {
+            fmt::println("invalid --capture-mouse-port; expected 1 or 2");
+            return -1;
+        }
         if (result.count("capture-mouse-input") != 0) {
             const auto parseSigned = [](std::string_view text, int &value) {
                 const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -415,6 +422,7 @@ int main(int argc, char **argv) {
                     return -1;
                 }
                 input.buttonMask = mask;
+                input.port = progOpts.captureShuttleMousePort - 1;
                 progOpts.captureShuttleMouseInputs.push_back(input);
             }
         }

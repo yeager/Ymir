@@ -1,6 +1,7 @@
 #include "input_service.hpp"
 
 #include <app/actions.hpp>
+#include <app/debug/scheduled_mouse_input.hpp>
 #include <app/events/emu_event_factory.hpp>
 #include <app/events/gui_event_factory.hpp>
 #include <app/services/disc_service.hpp>
@@ -1013,14 +1014,23 @@ void InputService::ReadPeripheral(ymir::peripheral::PeripheralReport &report) {
     {
         static constexpr float kMin = std::numeric_limits<sint16>::min();
         static constexpr float kMax = std::numeric_limits<sint16>::max();
-        const auto &inputs = m_context.shuttleMouseInputs[port - 1];
         auto &specificReport = report.report.shuttleMouse;
-        specificReport.start = inputs.start;
-        specificReport.left = inputs.left;
-        specificReport.middle = inputs.middle;
-        specificReport.right = inputs.right;
-        specificReport.x = std::clamp<float>(inputs.inputX, kMin, kMax);
-        specificReport.y = std::clamp<float>(inputs.inputY, kMin, kMax);
+        if (scheduledMouseCapture.port == port) {
+            specificReport.start = (scheduledMouseCapture.buttons & (1U << 0)) != 0;
+            specificReport.left = (scheduledMouseCapture.buttons & (1U << 1)) != 0;
+            specificReport.middle = (scheduledMouseCapture.buttons & (1U << 2)) != 0;
+            specificReport.right = (scheduledMouseCapture.buttons & (1U << 3)) != 0;
+            specificReport.x = std::clamp(scheduledMouseCapture.x, -256, 255);
+            specificReport.y = std::clamp(scheduledMouseCapture.y, -256, 255);
+        } else {
+            const auto &inputs = m_context.shuttleMouseInputs[port - 1];
+            specificReport.start = inputs.start;
+            specificReport.left = inputs.left;
+            specificReport.middle = inputs.middle;
+            specificReport.right = inputs.right;
+            specificReport.x = std::clamp<float>(inputs.inputX, kMin, kMax);
+            specificReport.y = std::clamp<float>(inputs.inputY, kMin, kMax);
+        }
         break;
     }
     default: break;

@@ -3,6 +3,7 @@
 #include "gui_event_factory.hpp"
 
 #include <app/shared_context.hpp>
+#include <app/debug/scheduled_mouse_input.hpp>
 
 #include <app/services/graphics_service.hpp>
 #include <app/services/save_state_service.hpp>
@@ -1573,17 +1574,8 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
         std::uint16_t managedButtons = 0;
         for (const auto &input : scheduledInputs) managedButtons |= input.buttonMask;
         const std::uint16_t initialManagedButtons = static_cast<std::uint16_t>(controlPad.buttons) & managedButtons;
-        auto &shuttleMouse = ctx.shuttleMouseInputs[0];
-        const bool initialMouseStart = shuttleMouse.start;
-        const bool initialMouseLeft = shuttleMouse.left;
-        const bool initialMouseMiddle = shuttleMouse.middle;
-        const bool initialMouseRight = shuttleMouse.right;
-        const float initialMouseX = shuttleMouse.inputX;
-        const float initialMouseY = shuttleMouse.inputY;
-        constexpr std::uint8_t kMouseStart = 1U << 0;
-        constexpr std::uint8_t kMouseLeft = 1U << 1;
-        constexpr std::uint8_t kMouseMiddle = 1U << 2;
-        constexpr std::uint8_t kMouseRight = 1U << 3;
+        const auto initialMouseCapture = scheduledMouseCapture;
+        util::ScopeGuard restoreMouseCapture{[&] { scheduledMouseCapture = initialMouseCapture; }};
         for (uint32 frame = 0; frame < frameCount; frame++) {
             std::uint16_t pressedButtons = 0;
             for (const auto &input : scheduledInputs) {
@@ -1594,22 +1586,16 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
             const std::uint16_t buttons = static_cast<std::uint16_t>(controlPad.buttons);
             controlPad.buttons = static_cast<Button>((buttons & ~managedButtons) | (managedButtons & ~pressedButtons));
             if (!shuttleMouseInputs.empty()) {
-                shuttleMouse.inputX = 0.0f;
-                shuttleMouse.inputY = 0.0f;
-                std::uint8_t pressedMouseButtons = 0;
+                scheduledMouseCapture = {.port = shuttleMouseInputs.front().port + 1};
                 for (const auto &input : shuttleMouseInputs) {
                     if (frame == input.frame) {
-                        shuttleMouse.inputX += static_cast<float>(input.deltaX);
-                        shuttleMouse.inputY += static_cast<float>(input.deltaY);
+                        scheduledMouseCapture.x += input.deltaX;
+                        scheduledMouseCapture.y += input.deltaY;
                     }
                     if (frame >= input.frame && frame - input.frame < input.holdFrames) {
-                        pressedMouseButtons |= input.buttonMask;
+                        scheduledMouseCapture.buttons |= input.buttonMask;
                     }
                 }
-                shuttleMouse.start = (pressedMouseButtons & kMouseStart) != 0;
-                shuttleMouse.left = (pressedMouseButtons & kMouseLeft) != 0;
-                shuttleMouse.middle = (pressedMouseButtons & kMouseMiddle) != 0;
-                shuttleMouse.right = (pressedMouseButtons & kMouseRight) != 0;
             }
             const uint64 emulationFrame = ++ctx.tracers.emulationFrameIndex;
             ctx.tracers.masterSH2.SetEmulationFrameIndex(emulationFrame);
@@ -1625,12 +1611,6 @@ EmuEvent RunFramesAndDump(uint32 frameCount, uint32 controlPadStartFrame, uint32
         }
         const std::uint16_t buttons = static_cast<std::uint16_t>(controlPad.buttons);
         controlPad.buttons = static_cast<Button>((buttons & ~managedButtons) | initialManagedButtons);
-        shuttleMouse.start = initialMouseStart;
-        shuttleMouse.left = initialMouseLeft;
-        shuttleMouse.middle = initialMouseMiddle;
-        shuttleMouse.right = initialMouseRight;
-        shuttleMouse.inputX = initialMouseX;
-        shuttleMouse.inputY = initialMouseY;
         DumpAllMemory(ctx);
         if (captureSCUDMATrace) {
             ctx.tracers.SCU.traceDMA = false;

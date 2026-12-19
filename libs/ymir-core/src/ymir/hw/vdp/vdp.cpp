@@ -3,7 +3,41 @@
 #include <ymir/util/bit_ops.hpp>
 #include <ymir/util/dev_log.hpp>
 
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+
 namespace ymir::vdp {
+
+// Optional, bounded diagnostic. The range is expressed in the next VDP1
+// frame counter, not a framebuffer ownership index. Only active with a
+// debugger tracer attached. No emulated state is modified.
+static void TraceVDP1SwapEvent(const char *event, uint64 nextFrame, uint16 value,
+                               bool mode, bool trigger, bool changed,
+                               unsigned draw, unsigned display, uint32 commandIndex,
+                               uint32 commandAddress) {
+    struct Range {
+        unsigned long long begin = 0, end = 0;
+        bool valid = false;
+        Range() {
+            const char *spec = std::getenv("YMIR_TRACE_VDP1_SWAP");
+            char extra;
+            valid = spec && std::sscanf(spec, "%llu:%llu%c", &begin, &end, &extra) == 2 &&
+                    end > begin && end - begin <= 256;
+        }
+    };
+    static const Range range;
+    static std::atomic<unsigned> rows{0};
+    if (!range.valid || nextFrame < range.begin || nextFrame >= range.end) return;
+    const unsigned row = rows.fetch_add(1, std::memory_order_relaxed);
+    if (row >= 4096) return;
+    std::fprintf(stderr,
+                 "VDP1_SWAP_TRACE row=%u event=%s next_frame=%llu value=%04x "
+                 "fcm=%u fct=%u changed=%u draw=%u display=%u command_index=%u command_address=%05x\n",
+                 row, event, static_cast<unsigned long long>(nextFrame), unsigned(value),
+                 unsigned(mode), unsigned(trigger), unsigned(changed), draw, display,
+                 unsigned(commandIndex), unsigned(commandAddress));
+}
 
 VDP::VDP(core::Scheduler &scheduler, core::Configuration &config)
     : m_renderer(std::make_unique<NullVDPRenderer>())
@@ -401,6 +435,12 @@ FORCE_INLINE void VDP::VDP1WriteReg(uint32 address, uint16 value) {
                 devlog::trace<grp::vdp1_regs>("Write to VBE={:d}", m_state.regs1.tvmr.vblankErase);
                 break;
             case 0x02: // FBCR
+                if (m_tracer && m_tracer->IsEnabled()) {
+                    TraceVDP1SwapEvent("fbcr_write", m_vdp1FrameCounter, value,
+                        m_state.regs1.fbSwapMode, m_state.regs1.fbSwapTrigger,
+                        m_state.regs1.fbParamsChanged, m_state.fbIndex.draw,
+                        m_state.fbIndex.display, m_vdp1CommandIndex, m_state.regs1.currCommandAddress);
+                }
                 devlog::trace<grp::vdp1_regs>("Write to DIE={:d} DIL={:d}", m_state.regs1.dblInterlaceEnable,
                                               m_state.regs1.dblInterlaceDrawLine);
                 devlog::trace<grp::vdp1_regs>("Write to FCM={:d} FCT={:d}", m_state.regs1.fbSwapMode,
@@ -994,6 +1034,12 @@ void VDP::BeginVPhaseLastLine() {
 }
 
 void VDP::VDP1SwapFramebuffer() {
+    if (m_tracer && m_tracer->IsEnabled()) {
+        TraceVDP1SwapEvent("swap_before", m_vdp1FrameCounter, 0,
+            m_state.regs1.fbSwapMode, m_state.regs1.fbSwapTrigger,
+            m_state.regs1.fbParamsChanged, m_state.fbIndex.draw,
+            m_state.fbIndex.display, m_vdp1CommandIndex, m_state.regs1.currCommandAddress);
+    }
     devlog::trace<grp::vdp1>("Swapping framebuffers - draw {}, display {}", m_state.fbIndex.display,
                              m_state.fbIndex.draw);
 
@@ -1012,6 +1058,12 @@ void VDP::VDP1SwapFramebuffer() {
     // and may use multithreading to draw VDP1 and VDP2 graphics. If the flag is flipped before the renderer has a
     // chance to process graphics, it may cause such renderers to display the incorrect VDP1 framebuffer on VDP2.
     m_state.fbIndex.Flip();
+    if (m_tracer && m_tracer->IsEnabled()) {
+        TraceVDP1SwapEvent("swap_after", m_vdp1FrameCounter, 0,
+            m_state.regs1.fbSwapMode, m_state.regs1.fbSwapTrigger,
+            m_state.regs1.fbParamsChanged, m_state.fbIndex.draw,
+            m_state.fbIndex.display, m_vdp1CommandIndex, m_state.regs1.currCommandAddress);
+    }
 
     if (bit::test<1>(m_state.regs1.plotTrigger)) {
         VDP1BeginFrame();

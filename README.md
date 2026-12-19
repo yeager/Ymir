@@ -408,7 +408,9 @@ writing that state so renderer-specific state is available for a later rendered
 run. It cannot be combined with `--capture-screenshot` or the software-renderer
 VDP2 line trace.
 
-For arbitrary button sequences, repeat `--capture-pad-input FRAME:BUTTON:HOLD`:
+For arbitrary button sequences, repeat `--capture-pad-input FRAME:BUTTON:HOLD`
+or provide comma-separated values. Repeated and combined values retain their
+command-line order. The same applies to `--capture-mouse-input`.
 
 ```sh
 ymir-sdl3 --debug --capture-boot-frames 1200 --dump-memory \

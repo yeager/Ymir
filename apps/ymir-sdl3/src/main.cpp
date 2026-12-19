@@ -1,4 +1,5 @@
 #include "app/app.hpp"
+#include "app/capture_option_values.hpp"
 
 #include <util/os_exception_handler.hpp>
 #include <ymir/util/thread_name.hpp>
@@ -359,7 +360,7 @@ int main(int argc, char **argv) {
                 if (name == "r") return static_cast<std::uint16_t>(Button::R);
                 return 0;
             };
-            for (const std::string &spec : result["capture-pad-input"].as<std::vector<std::string>>()) {
+            for (const std::string &spec : app::CaptureOptionValues(result.arguments(), "capture-pad-input")) {
                 const size_t first = spec.find(':');
                 const size_t second = first == std::string::npos ? first : spec.find(':', first + 1);
                 app::ScheduledControlPadInput input{};
@@ -400,7 +401,7 @@ int main(int argc, char **argv) {
                 if (name == "right") return 1U << 3;
                 return 0xFF;
             };
-            for (const std::string &spec : result["capture-mouse-input"].as<std::vector<std::string>>()) {
+            for (const std::string &spec : app::CaptureOptionValues(result.arguments(), "capture-mouse-input")) {
                 size_t fields[4]{};
                 fields[0] = spec.find(':');
                 for (size_t i = 1; i < 4 && fields[i - 1] != std::string::npos; ++i) {

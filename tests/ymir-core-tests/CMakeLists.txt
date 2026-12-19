@@ -1,5 +1,6 @@
 ## Create the executable target
 add_executable(ymir-core-tests
+    src/capture_option_values_tests.cpp
     src/hw/scu/scu_dsp_tests.cpp
 
     src/hw/sh2/sh2_disasm_tests.cpp
